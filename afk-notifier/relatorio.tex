@@ -1,0 +1,394 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{babel}
+\babelprovide[import,main]{brazilian}
+\usepackage[margin=1.6cm]{geometry}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.multipart}
+\usepackage[hidelinks]{hyperref}
+
+\setlength{\parskip}{0.35em}
+\setlength{\parindent}{0pt}
+\setlist[itemize]{noitemsep, topsep=1.5pt, leftmargin=1.35em}
+\setlist[enumerate]{itemsep=1.5pt, topsep=1.5pt, leftmargin=1.45em}
+\sloppy
+
+\definecolor{umlheader}{RGB}{230, 238, 248}
+\definecolor{umlborder}{RGB}{60, 90, 130}
+\definecolor{boxbg}{RGB}{246, 248, 252}
+\definecolor{codekw}{RGB}{25, 70, 150}
+\definecolor{codecom}{RGB}{70, 130, 80}
+\definecolor{codestr}{RGB}{160, 50, 40}
+
+\lstset{
+    backgroundcolor=\color{boxbg},
+    frame=single,
+    rulecolor=\color{umlborder!50},
+    basicstyle=\scriptsize\ttfamily,
+    keywordstyle=\color{codekw}\bfseries,
+    commentstyle=\color{codecom}\itshape,
+    stringstyle=\color{codestr},
+    breaklines=true,
+    showstringspaces=false,
+    tabsize=4,
+    xleftmargin=0.4em,
+    xrightmargin=0.4em,
+    aboveskip=0.35em,
+    belowskip=0.35em,
+    literate=
+        {á}{{\'a}}1 {à}{{\`a}}1 {â}{{\^a}}1 {ã}{{\~a}}1
+        {Á}{{\'A}}1 {À}{{\`A}}1 {Â}{{\^A}}1 {Ã}{{\~A}}1
+        {é}{{\'e}}1 {ê}{{\^e}}1 {É}{{\'E}}1 {Ê}{{\^E}}1
+        {í}{{\'i}}1 {Í}{{\'I}}1
+        {ó}{{\'o}}1 {ô}{{\^o}}1 {õ}{{\~o}}1 {Ó}{{\'O}}1 {Ô}{{\^O}}1 {Õ}{{\~O}}1
+        {ú}{{\'u}}1 {Ú}{{\'U}}1
+        {ç}{{\c{c}}}1 {Ç}{{\c{C}}}1
+        {—}{{---}}1 {–}{{--}}1 {→}{{->}}1
+}
+
+\begin{document}
+
+% Cabeçalho Objetivo (mesmo padrão dos relatórios do repositório)
+\begin{center}
+    {\Large \textbf{Relatório Técnico — AFK Notifier (POO)}}\\[0.2em]
+    {\small Universidade Federal de São Paulo (Unifesp) — Programação Orientada a Objetos}\\[0.35em]
+    {\small
+    \begin{tabular}{ll@{\hspace{2.2cm}}ll}
+        \textbf{Breno Porto Pinheiro do Prado} & RA: 185196 &
+        \textbf{Felipe Pereira Silva} & RA: 188204 \\
+        \textbf{Guilherme Bento Ramos} & RA: 185226 & & \\
+    \end{tabular}}
+\end{center}
+\vspace{-0.25em}
+\hrule
+\vspace{0.3em}
+
+\section*{1. Descrição do Projeto Escolhido e Objetivo}
+Este trabalho implementa o \textbf{Projeto 2: Sistema de Notificação de Inatividade (AFK Notifier)} de \texttt{proposta\_atv.pdf}. A aplicação foi desenvolvida como programa \textbf{Console} em \textbf{C\# (.NET 10)} com suporte multiplataforma para \textbf{Windows} e \textbf{Linux (Wayland)}, sem pacotes NuGet externos e seguindo princípios estritamente éticos: nenhuma tecla digitada, senha ou conteúdo privado é capturado.
+
+O objetivo é monitorar localmente o tempo de inatividade do próprio usuário e automatizar avisos e relatórios de uso:
+\begin{itemize}
+    \item \textbf{Configuração Inicial:} Solicita o e-mail de destino, o tempo sem entrada para abrir o vídeo (em segundos) e o tempo adicional após o vídeo abrir para o envio do alerta imediato por e-mail.
+    \item \textbf{Aviso Visual e Sonoro em Janela:} Ao atingir o limite configurado, sorteia um arquivo \texttt{.mp4} de \texttt{videos/} e o reproduz em loop até que o usuário mova o mouse ou pressione alguma tecla, fechando a janela imediatamente no retorno.
+    \item \textbf{Rastreamento de Programas e Tempo em Foco:} Monitora abertura e fechamento de aplicativos gráficos, registrando o início real de cada processo (\texttt{Process.StartTime}) e o tempo efetivo em foco (\texttt{ActiveTime}), pausando enquanto AFK.
+    \item \textbf{Logs, Alertas e Consolidação:} Grava eventos em \texttt{logs/afk\_session\_*.log}; envia alerta por e-mail se o episódio AFK atingir o tempo pós-vídeo configurado; e consolida log + relatório HTML por e-mail ao encerrar via \texttt{finish}, \texttt{Ctrl+C} ou \texttt{Ctrl+D} (mantendo \texttt{status} para consulta parcial).
+\end{itemize}
+
+\section*{2. Recursos de Sistema e APIs Utilizadas}
+Para cumprir o foco da atividade — uso direto de APIs do sistema operacional e envio de e-mails — a aplicação combina três camadas de integração:
+
+\begin{itemize}
+    \item \textbf{Win32 API via P/Invoke no Windows (\texttt{user32.dll}):}
+    \begin{itemize}
+        \item \texttt{GetLastInputInfo}: consulta o instante da última entrada global de teclado/mouse, calculando o tempo ocioso com aritmética \texttt{uint} sem sinal (imune ao estouro de 49,7 dias do \texttt{TickCount}) sem ler teclas individuais.
+        \item \texttt{GetForegroundWindow} e \texttt{GetWindowThreadProcessId}: identificam a janela em foco e seu \texttt{PID} para acumular \texttt{ActiveTime}, complementando \texttt{System.Diagnostics.Process} (\texttt{MainWindowHandle}, \texttt{MainWindowTitle}, \texttt{StartTime}).
+        \item \textbf{Player nativo WPF (\texttt{PresentationFramework}):} executado via \texttt{powershell.exe -STA -EncodedCommand} com \texttt{MediaElement} em janela \texttt{Topmost}, garantindo execução imediata no Windows sem players externos.
+    \end{itemize}
+    \item \textbf{Wayland C API no Linux (\texttt{libwayland-client} + \texttt{ext-idle-notify-v1}):}
+    \begin{itemize}
+        \item Como o Wayland isola clientes por segurança, escreveu-se um wrapper mínimo em C (\texttt{native/idle\_wayland.c}), compilado automaticamente em \texttt{libidle\_wayland.so} apenas no Linux por um alvo condicional no \texttt{AfkNotifier.csproj}.
+        \item O wrapper usa \texttt{libwayland-client}, protocolo \texttt{ext-idle-notify-v1} (v2 \texttt{get\_input\_idle\_notification} com fallback v1) e \texttt{poll()} POSIX de 200~ms, expondo quatro funções via \texttt{[DllImport("libidle\_wayland")]}.
+        \item No compositor \textbf{Hyprland}, consulta \texttt{hyprctl clients -j} e \texttt{hyprctl activewindow -j} (com fallback filtrado em \texttt{/proc/<pid>} para outros ambientes Linux), evitando ruído de processos curtos como \texttt{sleep}. A reprodução usa \texttt{mpv --stop-screensaver=no} (fallback \texttt{vlc}/\texttt{ffplay}).
+    \end{itemize}
+    \item \textbf{Envio de E-mails (Micro-Relay HTTPS no Google Apps Script):}
+    \begin{itemize}
+        \item Um Web App publicado em \texttt{script.google.com} aciona \texttt{MailApp.sendEmail}, consumido pelo C\# via \texttt{HttpClient} + \texttt{System.Text.Json}.
+        \item Elimina pacotes externos e domínio pago, além de impedir exposição de Senha de App ou acesso IMAP pessoal no repositório (o script usa somente escopo de envio \texttt{script.send\_mail}, com token temporário desativável em um clique).
+    \end{itemize}
+\end{itemize}
+
+\newpage
+\section*{3. Arquitetura Geral do Código e Diagrama de Classes UML}
+O projeto adota uma estrutura enxuta com \textbf{uma classe ou interface por arquivo} em \texttt{src/} (\texttt{Models/}, \texttt{Idle/} e \texttt{Services/}), além de \texttt{Program.cs} e do módulo nativo em \texttt{native/}.
+
+\begin{center}
+\begin{tikzpicture}[
+    scale=0.69, transform shape,
+    umlclass/.style={
+        draw=umlborder,
+        thick,
+        rectangle split,
+        rectangle split parts=3,
+        rectangle split part fill={umlheader,white,white},
+        font=\scriptsize\ttfamily,
+        align=left,
+        inner sep=3.5pt
+    },
+    inherit/.style={-{Triangle[open,length=6pt,width=6pt]}, thick, draw=umlborder},
+    comp/.style={{Diamond[length=7pt,width=5pt]}-, thick, draw=umlborder},
+    dep/.style={-{Stealth[length=5pt]}, dashed, thick, draw=umlborder}
+]
+
+% Linha 1: Program, AfkMonitor, AfkInterval
+\node[umlclass] (program) at (-7.6, 0.2) {
+    \textbf{Program}
+    \nodepart{second}
+    \nodepart{third}
+    + Main() : Task\\
+    - PromptEmail() : string\\
+    - PromptPositiveSeconds(...) : int\\
+    - ResolveDirectory(string) : string
+};
+
+\node[umlclass] (monitor) at (0.0, 0.0) {
+    \textbf{AfkMonitor : IDisposable}
+    \nodepart{second}
+    - \_idleDetector : IIdleDetector\\
+    - \_videoPlayer : VideoAlertPlayer\\
+    - \_programTracker : ProgramTracker\\
+    - \_emailService : EmailService\\
+    - \_intervals : List<AfkInterval>\\
+    + LogFilePath : string
+    \nodepart{third}
+    + Start() : void\\
+    + PrintStatus() : void\\
+    + FinishAsync() : Task<string>\\
+    + Dispose() : void
+};
+
+\node[umlclass] (interval) at (7.6, 0.2) {
+    \textbf{AfkInterval}
+    \nodepart{second}
+    + StartedAt : DateTimeOffset\\
+    + EndedAt : DateTimeOffset?\\
+    + VideoPlayed : string?\\
+    + ProlongedAlertSent : bool\\
+    + IsActive : bool\\
+    + Duration : TimeSpan
+    \nodepart{third}
+    + SetVideoPlayed(string?) : void\\
+    + MarkProlongedAlertSent() : void\\
+    + Finish(DateTimeOffset) : void
+};
+
+% Linha 2: IIdleDetector, VideoAlertPlayer, ProgramTracker, EmailService
+\node[umlclass] (idle) at (-7.8, -4.6) {
+    \textbf{<<interface>> IIdleDetector}
+    \nodepart{second}
+    + BackendName : string\\
+    + IdleStarted : event Action\\
+    + IdleResumed : event Action
+    \nodepart{third}
+    + Start(int, CancellationToken)\\
+    + CreateForCurrentOS() : IIdleDetector\\
+    + Dispose() : void
+};
+
+\node[umlclass] (video) at (-2.4, -4.7) {
+    \textbf{VideoAlertPlayer}
+    \nodepart{second}
+    - \_videosDirectory : string\\
+    - \_playerProcess : Process?\\
+    + ActiveProcessId : int?
+    \nodepart{third}
+    + StartRandomVideo() : string?\\
+    + Stop() : void\\
+    + Dispose() : void
+};
+
+\node[umlclass] (tracker) at (2.7, -4.7) {
+    \textbf{ProgramTracker}
+    \nodepart{second}
+    - \_history : List<TrackedProgram>\\
+    - \_workerThread : Thread?\\
+    + ProgramOpened : event Action\\
+    + ProgramClosed : event Action
+    \nodepart{third}
+    + Start(CancellationToken) : void\\
+    + GetSnapshot() : IReadOnlyList\\
+    + Dispose() : void
+};
+
+\node[umlclass] (email) at (8.0, -4.6) {
+    \textbf{EmailService : IDisposable}
+    \nodepart{second}
+    - WebAppUrl : string\\
+    - RelayToken : string\\
+    - \_httpClient : HttpClient
+    \nodepart{third}
+    + SendProlongedAfkAlertAsync(...)\\
+    + SendSessionReportAsync(...)\\
+    + Dispose() : void
+};
+
+% Linha 3: WindowsIdleDetector, LinuxWaylandIdleDetector, TrackedProgram
+\node[umlclass] (winidle) at (-9.6, -8.8) {
+    \textbf{WindowsIdleDetector}
+    \nodepart{second}
+    - \_workerThread : Thread?
+    \nodepart{third}
+    - GetLastInputInfo(...) : bool\\
+    + Start(int, CancellationToken)\\
+    + Dispose() : void
+};
+
+\node[umlclass] (linidle) at (-4.9, -8.8) {
+    \textbf{LinuxWaylandIdleDetector}
+    \nodepart{second}
+    - \_handle : IntPtr\\
+    - \_workerThread : Thread?
+    \nodepart{third}
+    + Start(int, CancellationToken)\\
+    + Dispose() : void
+};
+
+\node[umlclass] (prog) at (2.7, -8.8) {
+    \textbf{TrackedProgram}
+    \nodepart{second}
+    + Name, WindowTitle : string\\
+    + Pid : int\\
+    + StartedAt : DateTimeOffset\\
+    + ClosedAt : DateTimeOffset?\\
+    + ActiveTime : TimeSpan\\
+    + IsRunning : bool
+    \nodepart{third}
+    + UpdateMetadata(int, string)\\
+    + AddActiveTime(TimeSpan)\\
+    + MarkClosed(DateTimeOffset)
+};
+
+% Relações limpas (sem cruzamentos nem sobreposição)
+\draw[dep] (program.east) -- node[above, font=\scriptsize]{instancia} (monitor.west |- program.east);
+\draw[dep] (program.south) -- node[left, font=\scriptsize]{cria} (idle.north -| program.south);
+
+\draw[comp] (monitor.east |- interval.west) -- node[above, font=\scriptsize]{0..*} (interval.west);
+\draw[comp] (monitor.south west) -- node[above left, font=\scriptsize]{1} (idle.north east);
+\draw[comp] (monitor.south) -- node[left, font=\scriptsize]{1} (video.north);
+\draw[comp] (monitor.south east) -- node[right, font=\scriptsize]{1} (tracker.north);
+\draw[comp] (monitor.east |- email.north west) -- node[above right, font=\scriptsize]{1} (email.north west);
+
+\draw[inherit] (winidle.north) -- node[left, font=\scriptsize]{implementa} (idle.south west);
+\draw[inherit] (linidle.north) -- node[right, font=\scriptsize]{implementa} (idle.south east);
+
+\draw[comp] (tracker.south) -- node[left, font=\scriptsize]{0..*} (prog.north);
+\draw[dep] (email.north) -- node[right, font=\scriptsize]{formata} (interval.south -| email.north);
+\draw[dep] (email.south west) -- node[below right, font=\scriptsize]{formata} (prog.east);
+
+\end{tikzpicture}
+\end{center}
+
+\subsection*{Responsabilidades das Classes e Conceitos de POO Aplicados}
+\begin{enumerate}
+    \item \textbf{\texttt{AfkInterval} e \texttt{TrackedProgram} (\texttt{src/Models/}):} Aplicam \textbf{encapsulamento} mantendo setters privados e alterando estado apenas via métodos de domínio (\texttt{Finish}, \texttt{MarkProlongedAlertSent}, \texttt{AddActiveTime}, \texttt{MarkClosed}).
+    \item \textbf{\texttt{IIdleDetector}, \texttt{WindowsIdleDetector} e \texttt{LinuxWaylandIdleDetector} (\texttt{src/Idle/}):} Aplicam \textbf{polimorfismo} e \textbf{método fábrica} (\texttt{CreateForCurrentOS()}). O orquestrador reage apenas aos eventos \texttt{IdleStarted} e \texttt{IdleResumed}.
+    \item \textbf{\texttt{VideoAlertPlayer} (\texttt{src/Services/VideoAlertPlayer.cs}):} Encapsula o sorteio de \texttt{videos/} e o ciclo de vida seguro (\texttt{Kill(entireProcessTree: true)}) do processo gráfico nativo (WPF no Windows; \texttt{mpv}/\texttt{vlc}/\texttt{ffplay} no Linux).
+    \item \textbf{\texttt{ProgramTracker} (\texttt{src/Services/ProgramTracker.cs}):} Executa em \texttt{Thread} dedicada a cada 1~s sob \texttt{lock}, medindo aberturas, fechamentos e tempo em foco (\texttt{ActiveTime}) sem condição de corrida.
+    \item \textbf{\texttt{EmailService} (\texttt{src/Services/EmailService.cs}):} Constrói o HTML sanitizado (\texttt{WebUtility.HtmlEncode}) e envia via \texttt{HttpClient} + \texttt{System.Text.Json}.
+    \item \textbf{\texttt{AfkMonitor} (\texttt{src/Services/AfkMonitor.cs}):} Aplica \textbf{composição} unindo os quatro serviços, sincronizando estado (\texttt{\_stateLock}) e arquivo de log (\texttt{\_logLock}), gerenciando o temporizador cancelável do alerta e implementando \texttt{IDisposable}.
+    \item \textbf{\texttt{Program} (\texttt{Program.cs}):} Valida a entrada inicial no console e coordena o encerramento imediato por \texttt{TaskCompletionSource} para \texttt{finish}, \texttt{Ctrl+C} e \texttt{Ctrl+D}.
+\end{enumerate}
+
+\newpage
+\section*{4. Trechos de Código Comentados}
+
+\subsection*{4.1 Detecção de Inatividade e Janela Ativa no Windows (\texttt{user32.dll})}
+\begin{lstlisting}[language={[Sharp]C}]
+// WindowsIdleDetector.cs — consulta o instante da ultima entrada sem capturar teclas
+[DllImport("user32.dll", SetLastError = true)]
+private static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
+
+private static uint GetIdleTimeMs() {
+    var info = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
+    if (!GetLastInputInfo(ref info)) return 0;
+    // Subtracao uint evita overflow apos 49,7 dias de sistema ligado
+    return unchecked((uint)Environment.TickCount - info.dwTime);
+}
+
+// ProgramTracker.cs — identifica a janela em foco para acumular ActiveTime
+[DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+\end{lstlisting}
+
+\subsection*{4.2 Wrapper Nativo Wayland em C e P/Invoke no Linux (\texttt{libidle\_wayland.so})}
+\begin{lstlisting}[language=C]
+/* native/idle_wayland.c — vincula ext_idle_notifier_v1 e registra notificacao por seat */
+if (ctx->notifier_version >= 2) {
+    ctx->notification = ext_idle_notifier_v1_get_input_idle_notification(
+        ctx->notifier, timeout_ms, ctx->seat);
+} else {
+    ctx->notification = ext_idle_notifier_v1_get_idle_notification(
+        ctx->notifier, timeout_ms, ctx->seat);
+}
+ext_idle_notification_v1_add_listener(ctx->notification, &notification_listener, ctx);
+\end{lstlisting}
+
+\begin{lstlisting}[language={[Sharp]C}]
+// LinuxWaylandIdleDetector.cs — chamadas P/Invoke e protecao do delegate contra o GC
+[DllImport("libidle_wayland", CallingConvention = CallingConvention.Cdecl)]
+private static extern IntPtr idle_wayland_create(uint timeoutMs, NativeIdleCallback callback);
+
+[DllImport("libidle_wayland", CallingConvention = CallingConvention.Cdecl)]
+private static extern int idle_wayland_dispatch(IntPtr handle, int pollTimeoutMs);
+\end{lstlisting}
+
+\subsection*{4.3 Envio de E-mail via HTTPS e Google Apps Script (\texttt{MailApp.sendEmail})}
+\begin{lstlisting}[language={[Sharp]C}]
+// EmailService.cs — envia payload JSON ao Web App (HttpClient segue o redirect 302 do Google)
+string jsonPayload = JsonSerializer.Serialize(new { token = RelayToken, to, subject, htmlBody });
+using var content = new StringContent(jsonPayload, Encoding.UTF8, "application/json");
+using HttpResponseMessage response = await _httpClient.PostAsync(WebAppUrl, content, ct);
+\end{lstlisting}
+
+\begin{lstlisting}[language=Java]
+// Google Apps Script (Code.gs) — valida token temporario e envia sem expor senha pessoal
+function doPost(e) {
+  const payload = JSON.parse(e.postData.contents);
+  if (payload.token !== RELAY_TOKEN) return jsonResponse({ ok: false, error: "Token invalido." });
+  MailApp.sendEmail({ to: payload.to, subject: payload.subject,
+                      htmlBody: payload.htmlBody, name: "AFK Notifier" });
+  return jsonResponse({ ok: true, remainingQuota: MailApp.getRemainingDailyQuota() });
+}
+\end{lstlisting}
+
+\newpage
+\section*{5. Testes Realizados e Exemplo de Execução}
+Foram executados testes estruturais e uma sessão real completa no ambiente \textbf{Linux (CachyOS / Hyprland Wayland)} com \textbf{.NET 10 SDK}:
+
+\begin{enumerate}
+    \item \textbf{Compilação Limpa e Build Nativo Condicional:} A execução de \texttt{dotnet build} e \texttt{dotnet build AfkNotifier.sln} compilou automaticamente \texttt{native/libidle\_wayland.so} (via \texttt{wayland-scanner} e \texttt{gcc -Wall -Wextra}) com \textbf{0 avisos e 0 erros}, copiando a biblioteca e os vídeos de \texttt{videos/} para o diretório de saída.
+    \item \textbf{Teste de Conexão Wayland e Healthcheck do Relay:} O teste via \texttt{ctypes} validou o ciclo de vida do contexto \texttt{ext\_idle\_notifier\_v1}, e a requisição \texttt{GET} no Web App retornou \texttt{\{"ok":true,"service":"AFK Notifier Mail Relay"\}}.
+    \item \textbf{Sessão Real Completa (Log \texttt{afk\_session\_20261128\_215001.log}):} Com parâmetros de \textbf{3~s} (abertura do vídeo) e \textbf{+5~s} após o vídeo (alerta por e-mail), o programa detectou 5 aplicativos iniciais (\texttt{zen}, \texttt{kitty}, \texttt{VSCode}, \texttt{Nautilus}, \texttt{Studio}), registrou em tempo real fechamento de \texttt{Nautilus} e abertura/fechamento de \texttt{artcraft-launcher}, executou dois episódios AFK (7~s sem alerta e 13~s com envio do alerta imediato), mediu o tempo em foco e entregou o relatório HTML consolidado por e-mail:
+\end{enumerate}
+
+\begin{lstlisting}
+============================================================
+RESUMO CONSOLIDADO DA SESSÃO — AFK NOTIFIER
+============================================================
+Início da sessão     : 28/11/2026 21:50:01  |  Fim: 28/11/2026 21:50:59 (59s)
+Vídeo / Alerta email : 3s / +5s após o vídeo
+Episódios AFK        : 2 (Tempo total AFK: 20s)
+1. 21:50:19 -> 21:50:26 | Duração: 7s  | Vídeo: RAHHHH! - Skeleton Banging Shield (HD).mp4 | Alerta: Não
+2. 21:50:32 -> 21:50:45 | Duração: 13s | Vídeo: Nokia Espionage - Skeleton Dance.mp4      | Alerta: Sim
+--- Programas Monitorados e Tempo em Foco ---
+- zen (PID 44231)               | Aberto desde: 28/11 14:23:38 | Foco: 13s | Em execução
+- VSCode (PID 243716)           | Aberto desde: 28/11 20:37:25 | Foco: 9s  | Em execução
+- artcraft-launcher (PID 297247)| Aberto desde: 28/11 21:50:14 | Foco: 8s  | Em execução
+- kitty (PID 236969)            | Aberto desde: 28/11 20:17:05 | Foco: 1s  | Em execução
+- Studio (PID 292918)           | Aberto desde: 28/11 21:44:59 | Foco: 0s  | Em execução
+- artcraft-launcher (PID 296916)| Aberto desde: 28/11 21:50:11 | Foco: 2s  | Encerrado às 21:50:14
+- Nautilus (PID 247173)         | Aberto desde: 28/11 20:40:04 | Foco: 2s  | Encerrado às 21:50:09
+============================================================
+[2026-11-28 21:51:01] Relatório consolidado enviado (cota diária restante: 93).
+\end{lstlisting}
+
+\section*{6. Considerações Finais e Melhorias Futuras}
+O projeto atendeu integralmente aos requisitos do enunciado, demonstrando o uso prático de bibliotecas nativas (\texttt{user32.dll} no Windows e wrapper C sobre \texttt{libwayland-client} no Linux), concorrência segura com threads e sincronização, arquitetura orientada a objetos limpa e envio automatizado de alertas e relatórios sem comprometer credenciais pessoais.
+
+Como possíveis melhorias futuras, destacam-se:
+\begin{itemize}
+    \item Suporte aos protocolos genéricos Wayland (\texttt{ext-foreign-toplevel-list-v1}) e X11 (\texttt{XScreenSaver}) para medir foco ativo em qualquer ambiente Linux além do Hyprland;
+    \item Inclusão de gráficos de distribuição de tempo no relatório HTML e opção de ícone na bandeja do sistema (\textit{system tray});
+    \item Persistência opcional das preferências do usuário em arquivo de configuração local.
+\end{itemize}
+
+\section*{7. Repositório do Projeto}
+\begin{itemize}
+    \item \textbf{Repositório GitHub:} \url{https://github.com/brenoprato/projetos-POO} (diretório \texttt{afk-notifier/})
+\end{itemize}
+
+\end{document}

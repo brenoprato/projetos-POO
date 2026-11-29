@@ -1,0 +1,5 @@
+bin/
+obj/
+logs/
+native/libidle_wayland.so
+native/gen/
