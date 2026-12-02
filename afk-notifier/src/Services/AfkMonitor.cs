@@ -215,7 +215,7 @@ public sealed class AfkMonitor : IDisposable
             alertToken = _currentAlertCts.Token;
         }
 
-        string videoLabel = videoPlayed ?? "nenhum vídeo em videos/";
+        string videoLabel = videoPlayed ?? $"NÃO REPRODUZIDO ({_videoPlayer.LastFailureReason ?? "nenhum vídeo em videos/"})";
         LogEvent($"[AFK INICIADO] Inativo desde {interval.StartedAt:HH:mm:ss} | Vídeo: {videoLabel}");
 
         _ = ScheduleProlongedAlertAsync(interval, alertToken);
